@@ -20,7 +20,7 @@ class Database:
         self.replay()
 
     def replay(self):
-        # Restore saved data and expiration times
+        # Restore saved database operations
         for record in self.storage.load():
             for command in record:
                 if command[0] == "SET":
@@ -34,17 +34,23 @@ class Database:
                 elif command[0] == "EXPIRE":
                     self.expirations.set(command[1], command[2])
 
+                elif command[0] == "HSET":
+                    self.is_expired(command[1], command[4])
+                    self.apply_hset(command[1], command[2], command[3])
+
     def save_commands(self, commands):
-        # Delay disk writes during an active transaction
         if self.in_transaction:
             self.pending_commands.extend(commands)
         else:
             self.storage.append(commands)
 
-    def is_expired(self, key):
+    def is_expired(self, key, current_time=None):
         expiration = self.expirations.get(key)
 
-        if expiration is not None and time.time() >= expiration:
+        if current_time is None:
+            current_time = time.time()
+
+        if expiration is not None and current_time >= expiration:
             self.index.delete(key)
             self.expirations.delete(key)
             return True
@@ -63,6 +69,9 @@ class Database:
 
         if value is None:
             return "NULL"
+
+        if not isinstance(value, str):
+            return "ERROR"
 
         return value
 
@@ -140,7 +149,6 @@ class Database:
         if self.in_transaction:
             return "ERROR"
 
-        # Save the current database state
         self.index_backup = deepcopy(self.index)
         self.expirations_backup = deepcopy(self.expirations)
         self.pending_commands = []
@@ -152,7 +160,6 @@ class Database:
         if not self.in_transaction:
             return "ERROR"
 
-        # Persist all transaction commands together
         if self.pending_commands:
             self.storage.append(self.pending_commands)
 
@@ -167,7 +174,6 @@ class Database:
         if not self.in_transaction:
             return "ERROR"
 
-        # Restore the database to its previous state
         self.index = self.index_backup
         self.expirations = self.expirations_backup
 
@@ -177,3 +183,63 @@ class Database:
         self.in_transaction = False
 
         return "OK"
+
+    def apply_hset(self, hash_key, field, value):
+        # Create a custom index for a new hash
+        hash_index = self.index.get(hash_key)
+
+        if hash_index is None:
+            hash_index = Index()
+            self.index.set(hash_key, hash_index)
+
+        is_new = not hash_index.exists(field)
+        hash_index.set(field, value)
+
+        return int(is_new)
+
+    def hset(self, hash_key, field, value):
+        current_time = time.time()
+        self.is_expired(hash_key, current_time)
+        hash_index = self.index.get(hash_key)
+
+        if hash_index is not None and not isinstance(hash_index, Index):
+            return "ERROR"
+
+        self.save_commands([["HSET", hash_key, field, value, current_time]])
+
+        return self.apply_hset(hash_key, field, value)
+
+    def hget(self, hash_key, field):
+        self.is_expired(hash_key)
+        hash_index = self.index.get(hash_key)
+
+        if hash_index is None:
+            return "NULL"
+
+        if not isinstance(hash_index, Index):
+            return "ERROR"
+
+        value = hash_index.get(field)
+
+        if value is None:
+            return "NULL"
+
+        return value
+
+    def hgetall(self, hash_key):
+        self.is_expired(hash_key)
+        hash_index = self.index.get(hash_key)
+
+        if hash_index is None:
+            return ""
+
+        if not isinstance(hash_index, Index):
+            return "ERROR"
+
+        result = []
+
+        for field in hash_index.get_keys():
+            result.append(field)
+            result.append(hash_index.get(field))
+
+        return " ".join(result)

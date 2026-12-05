@@ -55,6 +55,18 @@ def main():
         elif command == "ABORT" and len(parts) == 1:
             print(db.abort(), flush=True)
 
+        elif command == "HSET" and len(parts) == 4:
+            print(
+                db.hset(parts[1], parts[2], parts[3]),
+                flush=True,
+            )
+
+        elif command == "HGET" and len(parts) == 3:
+            print(db.hget(parts[1], parts[2]), flush=True)
+
+        elif command == "HGETALL" and len(parts) == 2:
+            print(db.hgetall(parts[1]), flush=True)
+
         elif command == "EXIT" and len(parts) == 1:
             break
 
