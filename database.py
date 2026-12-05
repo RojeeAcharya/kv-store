@@ -1,5 +1,6 @@
 import math
 import time
+from copy import deepcopy
 
 from index import Index
 from storage import Storage
@@ -10,6 +11,12 @@ class Database:
         self.index = Index()
         self.expirations = Index()
         self.storage = Storage(filename)
+
+        self.in_transaction = False
+        self.pending_commands = []
+        self.index_backup = None
+        self.expirations_backup = None
+
         self.replay()
 
     def replay(self):
@@ -27,6 +34,13 @@ class Database:
                 elif command[0] == "EXPIRE":
                     self.expirations.set(command[1], command[2])
 
+    def save_commands(self, commands):
+        # Delay disk writes during an active transaction
+        if self.in_transaction:
+            self.pending_commands.extend(commands)
+        else:
+            self.storage.append(commands)
+
     def is_expired(self, key):
         expiration = self.expirations.get(key)
 
@@ -38,7 +52,7 @@ class Database:
         return False
 
     def set(self, key, value):
-        self.storage.append([["SET", key, value]])
+        self.save_commands([["SET", key, value]])
         self.index.set(key, value)
         self.expirations.delete(key)
         return "OK"
@@ -58,7 +72,7 @@ class Database:
         if not self.index.exists(key):
             return 0
 
-        self.storage.append([["DEL", key]])
+        self.save_commands([["DEL", key]])
         self.index.delete(key)
         self.expirations.delete(key)
         return 1
@@ -73,7 +87,7 @@ class Database:
         for key, value in pairs:
             commands.append(["SET", key, value])
 
-        self.storage.append(commands)
+        self.save_commands(commands)
 
         for key, value in pairs:
             self.index.set(key, value)
@@ -107,7 +121,7 @@ class Database:
 
         expiration = time.time() + seconds
 
-        self.storage.append([["EXPIRE", key, expiration]])
+        self.save_commands([["EXPIRE", key, expiration]])
         self.expirations.set(key, expiration)
         return 1
 
@@ -121,3 +135,45 @@ class Database:
             return -1
 
         return max(0, math.ceil(expiration - time.time()))
+
+    def begin(self):
+        if self.in_transaction:
+            return "ERROR"
+
+        # Save the current database state
+        self.index_backup = deepcopy(self.index)
+        self.expirations_backup = deepcopy(self.expirations)
+        self.pending_commands = []
+        self.in_transaction = True
+
+        return "OK"
+
+    def commit(self):
+        if not self.in_transaction:
+            return "ERROR"
+
+        # Persist all transaction commands together
+        if self.pending_commands:
+            self.storage.append(self.pending_commands)
+
+        self.pending_commands = []
+        self.index_backup = None
+        self.expirations_backup = None
+        self.in_transaction = False
+
+        return "OK"
+
+    def abort(self):
+        if not self.in_transaction:
+            return "ERROR"
+
+        # Restore the database to its previous state
+        self.index = self.index_backup
+        self.expirations = self.expirations_backup
+
+        self.pending_commands = []
+        self.index_backup = None
+        self.expirations_backup = None
+        self.in_transaction = False
+
+        return "OK"
