@@ -38,6 +38,14 @@ class Database:
                     self.is_expired(command[1], command[4])
                     self.apply_hset(command[1], command[2], command[3])
 
+                elif command[0] in ("LPUSH", "RPUSH"):
+                    self.is_expired(command[1], command[3])
+                    self.apply_push(
+                        command[1],
+                        command[2],
+                        command[0],
+                    )
+
     def save_commands(self, commands):
         if self.in_transaction:
             self.pending_commands.extend(commands)
@@ -185,7 +193,6 @@ class Database:
         return "OK"
 
     def apply_hset(self, hash_key, field, value):
-        # Create a custom index for a new hash
         hash_index = self.index.get(hash_key)
 
         if hash_index is None:
@@ -243,3 +250,64 @@ class Database:
             result.append(hash_index.get(field))
 
         return " ".join(result)
+
+    def apply_push(self, key, value, command):
+        # Create a new list if the key does not exist
+        values = self.index.get(key)
+
+        if values is None:
+            values = []
+            self.index.set(key, values)
+
+        if command == "LPUSH":
+            values.insert(0, value)
+        else:
+            values.append(value)
+
+        return len(values)
+
+    def push(self, key, value, command):
+        current_time = time.time()
+        self.is_expired(key, current_time)
+        values = self.index.get(key)
+
+        if values is not None and not isinstance(values, list):
+            return "ERROR"
+
+        self.save_commands([[command, key, value, current_time]])
+
+        return self.apply_push(key, value, command)
+
+    def lpush(self, key, value):
+        return self.push(key, value, "LPUSH")
+
+    def rpush(self, key, value):
+        return self.push(key, value, "RPUSH")
+
+    def lrange(self, key, start, stop):
+        self.is_expired(key)
+        values = self.index.get(key)
+
+        if values is None:
+            return ""
+
+        if not isinstance(values, list):
+            return "ERROR"
+
+        length = len(values)
+
+        # Support negative indexes
+        if start < 0:
+            start += length
+
+        if stop < 0:
+            stop += length
+
+        start = max(0, start)
+        stop = min(stop, length - 1)
+
+        if start > stop or start >= length:
+            return ""
+
+        # The stop index is inclusive
+        return " ".join(values[start : stop + 1])
