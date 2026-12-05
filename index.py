@@ -1,4 +1,3 @@
-
 class Index:
     def __init__(self):
         self.entries = []
@@ -32,7 +31,7 @@ class Index:
                 return True
         return False
 
-    def keys(self):
+    def get_keys(self):
         return [entry[0] for entry in self.entries]
 
     def clear(self):

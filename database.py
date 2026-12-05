@@ -65,7 +65,7 @@ class Database:
     def range_query(self, start, end):
         keys = []
 
-        for key in self.index.keys():
+        for key in self.index.get_keys():
             if start <= key <= end:
                 keys.append(key)
 
