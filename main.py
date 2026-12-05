@@ -20,6 +20,22 @@ def main():
         elif command == "GET" and len(parts) == 2:
             print(db.get(parts[1]), flush=True)
 
+        elif command == "DEL" and len(parts) == 2:
+            print(db.delete(parts[1]), flush=True)
+
+        elif command == "EXISTS" and len(parts) == 2:
+            print(db.exists(parts[1]), flush=True)
+
+        elif command == "MSET" and len(parts) >= 3 and len(parts) % 2 == 1:
+            pairs = list(zip(parts[1::2], parts[2::2]))
+            print(db.mset(pairs), flush=True)
+
+        elif command == "MGET" and len(parts) >= 2:
+            print(db.mget(parts[1:]), flush=True)
+
+        elif command == "RANGE" and len(parts) == 3:
+            print(db.range_query(parts[1], parts[2]), flush=True)
+
         elif command == "EXIT" and len(parts) == 1:
             break
 
