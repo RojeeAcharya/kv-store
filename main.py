@@ -81,6 +81,15 @@ def main():
             except ValueError:
                 print("ERROR", flush=True)
 
+        elif command == "INCR" and len(parts) == 2:
+            print(db.incr(parts[1]), flush=True)
+
+        elif command == "DECR" and len(parts) == 2:
+            print(db.decr(parts[1]), flush=True)
+
+        elif command == "FLUSHDB" and len(parts) == 1:
+            print(db.flushdb(), flush=True)
+
         elif command == "EXIT" and len(parts) == 1:
             break
 

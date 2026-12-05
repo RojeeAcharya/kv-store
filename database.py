@@ -40,11 +40,15 @@ class Database:
 
                 elif command[0] in ("LPUSH", "RPUSH"):
                     self.is_expired(command[1], command[3])
-                    self.apply_push(
-                        command[1],
-                        command[2],
-                        command[0],
-                    )
+                    self.apply_push(command[1], command[2], command[0])
+
+                elif command[0] == "COUNTER":
+                    self.is_expired(command[1], command[3])
+                    self.index.set(command[1], command[2])
+
+                elif command[0] == "FLUSHDB":
+                    self.index.clear()
+                    self.expirations.clear()
 
     def save_commands(self, commands):
         if self.in_transaction:
@@ -252,7 +256,6 @@ class Database:
         return " ".join(result)
 
     def apply_push(self, key, value, command):
-        # Create a new list if the key does not exist
         values = self.index.get(key)
 
         if values is None:
@@ -296,7 +299,6 @@ class Database:
 
         length = len(values)
 
-        # Support negative indexes
         if start < 0:
             start += length
 
@@ -309,5 +311,40 @@ class Database:
         if start > stop or start >= length:
             return ""
 
-        # The stop index is inclusive
         return " ".join(values[start : stop + 1])
+
+    def change_counter(self, key, amount):
+        current_time = time.time()
+        self.is_expired(key, current_time)
+        value = self.index.get(key)
+
+        # Missing numeric keys start at zero
+        if value is None:
+            value = "0"
+
+        if not isinstance(value, str):
+            return "ERROR"
+
+        try:
+            number = int(value) + amount
+        except ValueError:
+            return "ERROR"
+
+        self.save_commands([["COUNTER", key, str(number), current_time]])
+
+        self.index.set(key, str(number))
+        return number
+
+    def incr(self, key):
+        return self.change_counter(key, 1)
+
+    def decr(self, key):
+        return self.change_counter(key, -1)
+
+    def flushdb(self):
+        # Clear all keys and expiration records
+        self.save_commands([["FLUSHDB"]])
+        self.index.clear()
+        self.expirations.clear()
+
+        return "OK"
