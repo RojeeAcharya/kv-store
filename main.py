@@ -73,6 +73,11 @@ def main():
         elif command == "RPUSH" and len(parts) == 3:
             print(db.rpush(parts[1], parts[2]), flush=True)
 
+        elif command == "LPOP" and len(parts) == 2:
+            print(db.lpop(parts[1]), flush=True)
+
+        elif command == "RPOP" and len(parts) == 2:
+            print(db.rpop(parts[1]), flush=True)
         elif command == "LRANGE" and len(parts) == 4:
             try:
                 start = int(parts[2])

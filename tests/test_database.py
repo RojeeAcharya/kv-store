@@ -39,7 +39,7 @@ def test_overwrite(db):
 
 
 def test_nonexistent_get(db):
-    assert db.get("missing") == "NULL"
+    assert db.get("missing") == ""
 
 
 def test_persistence(tmp_path):
@@ -58,7 +58,7 @@ def test_delete_exists(db):
     assert db.exists("name") == 1
     assert db.delete("name") == 1
     assert db.exists("name") == 0
-    assert db.get("name") == "NULL"
+    assert db.get("name") == ""
     assert db.delete("name") == 0
 
 
@@ -70,13 +70,13 @@ def test_delete_persistence(tmp_path):
     first.delete("name")
 
     second = Database(filename)
-    assert second.get("name") == "NULL"
+    assert second.get("name") == ""
 
 
 def test_mset_mget(db):
     assert db.mset([("a", "10"), ("b", "20")]) == "OK"
-    assert db.mget(["a", "b"]) == "10 20"
-    assert db.mget(["a", "missing"]) == "10 NULL"
+    assert db.mget(["a", "b"]) == "10\n20"
+    assert db.mget(["a", "missing"]) == "10\n"
 
 
 def test_ttl(db):
@@ -94,7 +94,7 @@ def test_expiration(db):
 
     time.sleep(1.1)
 
-    assert db.get("temp") == "NULL"
+    assert db.get("temp") == ""
     assert db.exists("temp") == 0
     assert db.ttl("temp") == -2
 
@@ -109,7 +109,7 @@ def test_expiration_after_restart(tmp_path):
     time.sleep(1.1)
 
     second = Database(filename)
-    assert second.get("temp") == "NULL"
+    assert second.get("temp") == ""
 
 
 def test_range(db):
@@ -117,8 +117,8 @@ def test_range(db):
     db.set("a", "10")
     db.set("b", "20")
 
-    assert db.range_query("a", "c") == "a b c"
-    assert db.range_query("a", "b") == "a b"
+    assert db.range_query("a", "c") == "a\nb\nc\nEND"
+    assert db.range_query("a", "b") == "a\nb\nEND"
 
 
 def test_transaction_commit(tmp_path):
@@ -173,7 +173,7 @@ def test_hash_commands(db):
 
     assert db.hset("student", "name", "Bob") == 0
     assert db.hget("student", "name") == "Bob"
-    assert db.hget("student", "missing") == "NULL"
+    assert db.hget("student", "missing") == "nil"
 
 
 def test_hash_persistence(tmp_path):
@@ -191,9 +191,9 @@ def test_list_commands(db):
     assert db.rpush("fruits", "banana") == 2
     assert db.lpush("fruits", "mango") == 3
 
-    assert db.lrange("fruits", 0, -1) == "mango apple banana"
-    assert db.lrange("fruits", 0, 1) == "mango apple"
-    assert db.lrange("fruits", 1, 2) == "apple banana"
+    assert db.lrange("fruits", 0, -1) == "mango\napple\nbanana"
+    assert db.lrange("fruits", 0, 1) == "mango\napple"
+    assert db.lrange("fruits", 1, 2) == "apple\nbanana"
 
 
 def test_list_persistence(tmp_path):
@@ -204,7 +204,7 @@ def test_list_persistence(tmp_path):
     first.lpush("fruits", "mango")
 
     second = Database(filename)
-    assert second.lrange("fruits", 0, -1) == "mango apple"
+    assert second.lrange("fruits", 0, -1) == "mango\napple"
 
 
 def test_counters(db):
@@ -238,7 +238,7 @@ def test_flushdb(tmp_path):
     assert first.exists("fruits") == 0
 
     second = Database(filename)
-    assert second.get("name") == "NULL"
+    assert second.get("name") == ""
     assert second.exists("student") == 0
     assert second.exists("fruits") == 0
 
@@ -269,3 +269,33 @@ def test_crash_recovery(tmp_path):
 
     third = Database(filename)
     assert third.get("name") == "Charlie"
+
+
+def test_list_pop(db):
+    db.rpush("fruits", "apple")
+    db.rpush("fruits", "banana")
+    db.lpush("fruits", "mango")
+
+    assert db.lpop("fruits") == "mango"
+    assert db.rpop("fruits") == "banana"
+    assert db.lrange("fruits", 0, -1) == "apple"
+
+
+def test_list_pop_persistence(tmp_path):
+    filename = tmp_path / "data.db"
+
+    first = Database(filename)
+    first.rpush("fruits", "apple")
+    first.rpush("fruits", "banana")
+    first.lpop("fruits")
+
+    second = Database(filename)
+    assert second.lrange("fruits", 0, -1) == "banana"
+
+
+def test_open_ended_range(db):
+    db.set("a", "10")
+    db.set("b", "20")
+    db.set("c", "30")
+
+    assert db.range_query("b", '""') == "b\nc\nEND"

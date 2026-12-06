@@ -42,6 +42,9 @@ class Database:
                     self.is_expired(command[1], command[3])
                     self.apply_push(command[1], command[2], command[0])
 
+                elif command[0] in ("LPOP", "RPOP"):
+                    self.is_expired(command[1], command[2])
+                    self.apply_pop(command[1], command[0])
                 elif command[0] == "COUNTER":
                     self.is_expired(command[1], command[3])
                     self.index.set(command[1], command[2])
@@ -80,7 +83,7 @@ class Database:
         value = self.index.get(key)
 
         if value is None:
-            return "NULL"
+            return ""
 
         if not isinstance(value, str):
             return "ERROR"
@@ -122,16 +125,33 @@ class Database:
         for key in keys:
             values.append(self.get(key))
 
-        return " ".join(values)
+        return "\n".join(values)
 
     def range_query(self, start, end):
         keys = []
 
-        for key in self.index.get_keys():
-            if self.exists(key) and start <= key <= end:
-                keys.append(key)
+        if start == '""':
+            start = ""
 
-        return " ".join(sorted(keys))
+        if end == '""':
+            end = ""
+
+        for key in self.index.get_keys():
+            if not self.exists(key):
+                continue
+
+            if start and key < start:
+                continue
+
+            if end and key > end:
+                continue
+
+            keys.append(key)
+
+        keys.sort()
+        keys.append("END")
+
+        return "\n".join(keys)
 
     def expire(self, key, seconds):
         if not self.exists(key):
@@ -225,7 +245,7 @@ class Database:
         hash_index = self.index.get(hash_key)
 
         if hash_index is None:
-            return "NULL"
+            return "nil"
 
         if not isinstance(hash_index, Index):
             return "ERROR"
@@ -233,7 +253,7 @@ class Database:
         value = hash_index.get(field)
 
         if value is None:
-            return "NULL"
+            return "nil"
 
         return value
 
@@ -311,7 +331,48 @@ class Database:
         if start > stop or start >= length:
             return ""
 
-        return " ".join(values[start : stop + 1])
+        return "\n".join(values[start : stop + 1])
+
+    def apply_pop(self, key, command):
+        values = self.index.get(key)
+
+        if not values:
+            return "nil"
+
+        if command == "LPOP":
+            value = values.pop(0)
+        else:
+            value = values.pop()
+
+        if not values:
+            self.index.delete(key)
+            self.expirations.delete(key)
+
+        return value
+
+    def pop(self, key, command):
+        current_time = time.time()
+        self.is_expired(key, current_time)
+        values = self.index.get(key)
+
+        if values is None:
+            return "nil"
+
+        if not isinstance(values, list):
+            return "ERROR"
+
+        if not values:
+            return "nil"
+
+        self.save_commands([[command, key, current_time]])
+
+        return self.apply_pop(key, command)
+
+    def lpop(self, key):
+        return self.pop(key, "LPOP")
+
+    def rpop(self, key):
+        return self.pop(key, "RPOP")
 
     def change_counter(self, key, amount):
         current_time = time.time()
